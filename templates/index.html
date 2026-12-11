@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>GPT 2FA Porter · 账密换绑 2FA · Session · 导出台</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261211_1">
+  <link rel="stylesheet" href="/static/app.css?v=20261211_2">
 </head>
 <body>
   <header class="topbar">
@@ -233,7 +233,7 @@
             <input id="cfgPowAttempts" type="number" min="1000" max="5000000" step="1000" value="500000">
           </label>
         </div>
-        <label class="block-label">代理池（每行一个，如 <code>http://127.0.0.1:7897</code>）
+        <label class="block-label"><span>代理池（每行一个，如 <code>http://127.0.0.1:7897</code>）</span>
           <textarea id="cfgProxyPool" rows="4" placeholder="http://127.0.0.1:7897"></textarea>
         </label>
         <div id="proxyNodesGrid" class="proxy-nodes-grid"></div>
@@ -258,7 +258,7 @@
             <input id="chainBasePort" type="number" min="1024" max="65000" value="31200">
           </label>
         </div>
-        <label class="block-label">第二跳上游住宅代理（每行一条 <code>http://user:pass@host:port</code>）
+        <label class="block-label"><span>第二跳上游住宅代理（每行一条 <code>http://user:pass@host:port</code>）</span>
           <textarea id="chainUpstreams" rows="4" placeholder="http://user:pass@proxy.example.com:1000"></textarea>
         </label>
         <div class="row-actions">

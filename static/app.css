@@ -353,6 +353,21 @@ td { vertical-align: middle; }
 .stage-side-btn { justify-content: space-between; min-width: 108px; padding: 5px 11px; font-size: 12px; }
 .stage-side-btn.has-err { border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; background: rgba(239, 68, 68, 0.12); }
 
+.stage-strip {
+  display: grid; grid-template-columns: 1fr auto; gap: 12px;
+  align-items: stretch; margin-bottom: 12px;
+}
+.stage-flow {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
+  min-width: 0; align-items: stretch;
+}
+.stage-flow .stage-card { min-width: 0; width: 100%; }
+@media (max-width: 1024px) {
+  .stage-strip { grid-template-columns: 1fr; }
+  .stage-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage-side-pills { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
+}
+
 .action-bar-card { padding: 13px 16px; margin-bottom: 12px; }
 .action-bar-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .action-bar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 620px; min-width: 0; }
