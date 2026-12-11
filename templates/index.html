@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>GPT 2FA Porter · 账密换绑 2FA · Session · 导出台</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261211_3">
+  <link rel="stylesheet" href="/static/app.css?v=20261211_4">
 </head>
 <body>
   <header class="topbar">
@@ -93,7 +93,7 @@
       <div class="card action-bar-card">
         <div class="action-bar-row">
           <div class="action-bar-left">
-            <div class="stage-controls stage-controls-stack">
+            <div class="stage-controls">
               <div class="stage-subrow">
                 <button id="btnOpenImportModal" class="btn">+ 导入账号</button>
                 <button id="btnRunRebind" class="btn primary" title="纯协议换绑 2FA + 清对话 + 全设备登出 + 用新 2FA 自动重登拿 Session">🔐 批量换 2FA</button>
@@ -111,30 +111,6 @@
                   <input id="barRetry" type="number" min="0" max="5" value="2">
                 </label>
               </div>
-              <div class="stage-subrow">
-                <div class="quota-inline" title="按顺序提取账号；0 表示提取当前条件全部账号">
-                  <span>提取</span>
-                  <input id="expTakeLimit" type="number" min="0" max="500" value="0">
-                  <span>个</span>
-                </div>
-                <div class="preset-group">
-                  <button class="btn xs ghost exp-limit-preset" data-limit="1">1</button>
-                  <button class="btn xs ghost exp-limit-preset" data-limit="3">3</button>
-                  <button class="btn xs ghost exp-limit-preset" data-limit="5">5</button>
-                  <button class="btn xs ghost exp-limit-preset" data-limit="10">10</button>
-                  <button class="btn xs ghost exp-limit-preset" data-limit="0">全部</button>
-                </div>
-                <input id="expShipNote" class="note-input" type="text" placeholder="出货备注（可选）" maxlength="80">
-                <label class="inline-check" title="仅复制与导出已完成 2FA 换绑的账号">
-                  <input type="checkbox" id="chkExpOnlyRebound" checked> 仅已换 2FA
-                </label>
-                <label class="inline-check" title="仅复制与导出未导出过的账号（导出次数 = 0）">
-                  <input type="checkbox" id="chkExpOnlyUnexported" checked> 仅未导出
-                </label>
-                <button id="btnQuickCopyExport" class="btn primary">⚡ 复制当前筛选 (<span id="btnQuickCopyCnt">0</span>)</button>
-                <button id="btnOpenExportModal" class="btn sm">自定义导出</button>
-                <button id="btnExportCsv" class="btn sm">对账单 CSV</button>
-              </div>
             </div>
           </div>
 
@@ -145,6 +121,33 @@
             </div>
             <button id="btnStopAny" class="btn danger sm" hidden>停止任务</button>
             <button id="btnDeleteSelected" class="btn danger sm" hidden>删除已选 (0)</button>
+          </div>
+        </div>
+
+        <div class="stage-controls stage-export-row">
+          <div class="stage-subrow">
+            <div class="quota-inline" title="按顺序提取账号；0 表示提取当前条件全部账号">
+              <span>提取</span>
+              <input id="expTakeLimit" type="number" min="0" max="500" value="0">
+              <span>个</span>
+            </div>
+            <div class="preset-group">
+              <button class="btn xs ghost exp-limit-preset" data-limit="1">1</button>
+              <button class="btn xs ghost exp-limit-preset" data-limit="3">3</button>
+              <button class="btn xs ghost exp-limit-preset" data-limit="5">5</button>
+              <button class="btn xs ghost exp-limit-preset" data-limit="10">10</button>
+              <button class="btn xs ghost exp-limit-preset" data-limit="0">全部</button>
+            </div>
+            <input id="expShipNote" class="note-input" type="text" placeholder="出货备注（可选）" maxlength="80">
+            <label class="inline-check" title="仅复制与导出已完成 2FA 换绑的账号">
+              <input type="checkbox" id="chkExpOnlyRebound" checked> 仅已换 2FA
+            </label>
+            <label class="inline-check" title="仅复制与导出未导出过的账号（导出次数 = 0）">
+              <input type="checkbox" id="chkExpOnlyUnexported" checked> 仅未导出
+            </label>
+            <button id="btnQuickCopyExport" class="btn primary">⚡ 复制当前筛选 (<span id="btnQuickCopyCnt">0</span>)</button>
+            <button id="btnOpenExportModal" class="btn sm">自定义导出</button>
+            <button id="btnExportCsv" class="btn sm">对账单 CSV</button>
           </div>
         </div>
 

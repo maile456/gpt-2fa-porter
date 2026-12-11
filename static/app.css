@@ -378,6 +378,7 @@ td { vertical-align: middle; }
 .stage-subrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-width: 0; }
 .stage-controls .btn:not(.xs):not(.sm) { height: 32px; padding: 0 12px; font-size: 12.5px; }
 .stage-controls .btn.sm { height: 32px; padding: 0 10px; }
+.stage-export-row { margin-top: 8px; width: 100%; }
 .stage-controls[hidden] { display: none; }
 #stageSelectionHint {
   margin-top: 10px !important; padding-top: 8px;
