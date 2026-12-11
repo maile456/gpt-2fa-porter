@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>GPT 2FA Porter · 账密换绑 2FA · Session · 导出台</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261211_2">
+  <link rel="stylesheet" href="/static/app.css?v=20261211_3">
 </head>
 <body>
   <header class="topbar">
@@ -32,14 +32,14 @@
     <!-- ==================== TAB 1: WORKBENCH ==================== -->
     <section id="tab-workbench" class="tab-panel active">
       <!-- Inventory Filter Strip -->
-      <div class="stage-strip" style="grid-template-columns:1fr auto">
-        <div class="stage-flow" style="grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px">
+      <div class="stage-strip">
+        <div class="stage-flow">
           <button class="stage-card active" data-filter="all">
             <div class="stage-card-top">
               <span class="stage-num">全部库存</span>
               <strong id="cntAll" class="stage-count">0</strong>
             </div>
-            <div class="stage-sub">全量已导入账号</div>
+            <div class="stage-sub">含已拿 Session <b id="cntSession">0</b></div>
           </button>
 
           <button class="stage-card" data-filter="unrebound">
@@ -50,23 +50,26 @@
             <div class="stage-sub">尚未换绑过新 2FA</div>
           </button>
 
-          <button class="stage-card" data-filter="success">
-            <div class="stage-card-top">
-              <span class="stage-num">已有 Session</span>
-              <strong id="cntSession" class="stage-count good">0</strong>
-            </div>
-            <div class="stage-sub">Free <b id="cntFree">0</b> · Cookie 可 1s 刷</div>
-          </button>
-
           <button class="stage-card" data-filter="plus">
             <div class="stage-card-top">
               <span class="stage-num">Plus 账号</span>
               <div class="stage-count-group">
                 <strong id="cntPlus" class="stage-count purple">0</strong>
-                <span id="cntPlusUnexpBadge" class="mini-badge unexported-pill">未导 0</span>
+                <span id="cntPlusUnexpBadge" class="mini-badge unexported-pill">已换未导 0</span>
               </div>
             </div>
-            <div class="stage-sub">已自动识别订阅套餐</div>
+            <div class="stage-sub">已换 2FA <b id="cntReboundPlus">0</b> · 未导 <b id="cntUnexpPlus">0</b></div>
+          </button>
+
+          <button class="stage-card" data-filter="free">
+            <div class="stage-card-top">
+              <span class="stage-num">Free 账号</span>
+              <div class="stage-count-group">
+                <strong id="cntFree" class="stage-count good">0</strong>
+                <span id="cntFreeUnexpBadge" class="mini-badge unexported-pill">已换未导 0</span>
+              </div>
+            </div>
+            <div class="stage-sub">已换 2FA <b id="cntReboundFree">0</b> · 未导 <b id="cntUnexpFree">0</b></div>
           </button>
 
           <button class="stage-card" data-filter="unexported">
@@ -74,13 +77,14 @@
               <span class="stage-num">未导出库</span>
               <strong id="cntUnexported" class="stage-count" style="color:#93c5fd">0</strong>
             </div>
-            <div class="stage-sub">待发货 / 防重统计</div>
+            <div class="stage-sub">已换 2FA 未导 <b id="cntReboundUnexp">0</b></div>
           </button>
         </div>
 
         <div class="stage-side-pills">
           <button class="pill filter stage-side-btn" data-filter="rebound">已换 2FA <b id="cntRebound">0</b></button>
-          <button class="pill filter stage-side-btn" data-filter="no_session">无 Session <b id="cntNoSession">0</b></button>
+          <button class="pill filter stage-side-btn" data-filter="rebound_no_session" id="pillReboundNoSess" title="已换好新 2FA 但尚未获取到 Session（点此补拿 Session 即可识别 Plus / Free）">已换无Sess <b id="cntReboundNoSess">0</b></button>
+          <button class="pill filter stage-side-btn" data-filter="success">有 Session <b id="cntSessionPill">0</b></button>
           <button class="pill filter stage-side-btn" data-filter="failed" id="pillFailed">异常 <b id="cntFailed">0</b></button>
         </div>
       </div>
@@ -121,6 +125,9 @@
                   <button class="btn xs ghost exp-limit-preset" data-limit="0">全部</button>
                 </div>
                 <input id="expShipNote" class="note-input" type="text" placeholder="出货备注（可选）" maxlength="80">
+                <label class="inline-check" title="仅复制与导出已完成 2FA 换绑的账号">
+                  <input type="checkbox" id="chkExpOnlyRebound" checked> 仅已换 2FA
+                </label>
                 <label class="inline-check" title="仅复制与导出未导出过的账号（导出次数 = 0）">
                   <input type="checkbox" id="chkExpOnlyUnexported" checked> 仅未导出
                 </label>
@@ -419,7 +426,9 @@
           <select id="exportModalFormat" style="width:auto;min-width:250px;padding:6px 10px">
             <option value="accounts_2fa">账密 2FA（email----pass----2fa）</option>
             <option value="plus_accounts">仅 Plus 账号（email----pass----2fa）</option>
+            <option value="free_accounts">仅 Free 账号（email----pass----2fa）</option>
             <option value="rebound_accounts">仅已换 2FA 账号（email----pass----2fa）</option>
+            <option value="accounts_2fa_plan">账密 2FA + 套餐（email----pass----2fa----套餐）</option>
             <option value="raw">原始完整素材（含第 4 段链接）</option>
             <option value="access_token">accessToken</option>
             <option value="session_token">session-token Cookie</option>
@@ -430,7 +439,7 @@
           <input type="checkbox" id="exportModalOnlyUnexported" checked> 仅未导出
         </label>
         <label class="inline-check">
-          <input type="checkbox" id="exportModalOnlyRebound"> 仅已换 2FA
+          <input type="checkbox" id="exportModalOnlyRebound" checked> 仅已换 2FA
         </label>
         <div class="quota-inline" title="0 表示提取全部符合条件账号">
           <span>前</span>
@@ -451,6 +460,6 @@
 
   <div id="rowActionMenu" class="row-menu" hidden></div>
   <div id="toast" class="toast" hidden></div>
-  <script src="/static/app.js?v=20261211_1"></script>
+  <script src="/static/app.js?v=20261211_3"></script>
 </body>
 </html>

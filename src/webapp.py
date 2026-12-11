@@ -244,7 +244,15 @@ def create_app(
     def api_accounts():
         flt = str(request.args.get("filter") or "all")
         q = str(request.args.get("q") or "")
-        rows = store.list_accounts(status_filter=flt, query=q, include_secrets=False)
+        only_rebound = str(request.args.get("only_rebound") or "").strip().lower() in {"1", "true", "yes"}
+        only_unexported = str(request.args.get("only_unexported") or "").strip().lower() in {"1", "true", "yes"}
+        rows = store.list_accounts(
+            status_filter=flt,
+            query=q,
+            only_rebound=only_rebound,
+            only_unexported=only_unexported,
+            include_secrets=False,
+        )
         return jsonify({"ok": True, "counts": store.counts(), "accounts": rows})
 
     @app.post("/api/accounts/import")
@@ -526,8 +534,16 @@ def create_app(
                 headers={"Content-Disposition": "attachment; filename=gpt-2fa-porter-ledger.csv"},
             )
 
-        if fmt in {"accounts_2fa", "raw", "plus_accounts", "rebound_accounts"}:
-            flt = "plus" if fmt == "plus_accounts" else ("rebound" if fmt == "rebound_accounts" else status_filter)
+        text_export_formats = {
+            "accounts_2fa": status_filter,
+            "raw": status_filter,
+            "plus_accounts": "plus",
+            "free_accounts": "free",
+            "rebound_accounts": "rebound",
+            "accounts_2fa_plan": status_filter,
+        }
+        if fmt in text_export_formats:
+            flt = text_export_formats[fmt]
             rows = store.list_accounts(status_filter=flt, include_secrets=True)
             if ids:
                 want = {str(x) for x in ids}
@@ -550,7 +566,13 @@ def create_app(
                 valid_rows = [r for r in rows if r.get("email") and r.get("password") and r.get("totp_secret")]
                 if limit > 0 and not ids:
                     valid_rows = valid_rows[:limit]
-                lines = [f"{r['email']}----{r['password']}----{r['totp_secret']}" for r in valid_rows]
+                if fmt == "accounts_2fa_plan":
+                    lines = [
+                        f"{r['email']}----{r['password']}----{r['totp_secret']}----{str(r.get('plan_type') or 'unknown').lower()}"
+                        for r in valid_rows
+                    ]
+                else:
+                    lines = [f"{r['email']}----{r['password']}----{r['totp_secret']}" for r in valid_rows]
             exported_ids = [r["id"] for r in valid_rows]
             if mark_exported and exported_ids:
                 store.mark_exported(exported_ids, note=note)

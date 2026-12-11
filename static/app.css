@@ -348,10 +348,11 @@ td { vertical-align: middle; }
 .stage-arrow { display: grid; place-items: center; color: var(--muted); font-size: 16px; opacity: 0.55; user-select: none; }
 
 .stage-side-pills {
-  display: flex; flex-direction: column; justify-content: center; gap: 6px; flex-shrink: 0;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 4px; flex-shrink: 0;
 }
-.stage-side-btn { justify-content: space-between; min-width: 108px; padding: 5px 11px; font-size: 12px; }
+.stage-side-btn { justify-content: space-between; min-width: 112px; padding: 3px 10px; font-size: 11.5px; line-height: 1.25; }
 .stage-side-btn.has-err { border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; background: rgba(239, 68, 68, 0.12); }
+.stage-side-btn.has-warn { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
 
 .stage-strip {
   display: grid; grid-template-columns: 1fr auto; gap: 12px;

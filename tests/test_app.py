@@ -286,3 +286,83 @@ def test_proxy_chain_and_router_cooldowns(tmp_path: Path):
     snap = {item["proxy"]: item for item in router.snapshot(["http://p1", "http://p2"])}
     assert snap["http://p1"]["cooldown_remaining"] == 120
     assert snap["http://p2"]["healthy"] is True
+
+
+def test_rebound_plus_and_free_filters_and_exports(tmp_path: Path):
+    app, settings = _make_app(tmp_path, fetcher=_FakeFetcher(plan_type="free"))
+    client = app.test_client()
+    db = SessionDB(settings.db_path)
+
+    client.post(
+        "/api/accounts/import",
+        json={
+            "text": (
+                "p_reb@example.com----pw1----JBSWY3DPEHPK3PXP\n"
+                "p_unr@example.com----pw2----JBSWY3DPEHPK3PXP\n"
+                "f_reb@example.com----pw3----JBSWY3DPEHPK3PXP\n"
+                "f_unr@example.com----pw4----JBSWY3DPEHPK3PXP\n"
+                "reb_nosess@example.com----pw5----JBSWY3DPEHPK3PXP\n"
+                "team_reb@example.com----pw6----JBSWY3DPEHPK3PXP\n"
+            )
+        },
+    )
+    by_email = {r["email"]: r["id"] for r in client.get("/api/accounts").get_json()["accounts"]}
+
+    for em, pl in [
+        ("p_reb@example.com", "plus"),
+        ("p_unr@example.com", "plus"),
+        ("f_reb@example.com", "free"),
+        ("f_unr@example.com", "free"),
+        ("team_reb@example.com", "team"),
+    ]:
+        db.save_session(
+            by_email[em],
+            session_payload={"accessToken": f"at_{em}", "account": {"planType": pl}},
+            session_token=f"ck_{em}",
+        )
+    for em in ["p_reb@example.com", "f_reb@example.com", "reb_nosess@example.com", "team_reb@example.com"]:
+        db.update_totp_secret(by_email[em], "KRSXG5CTMVRXEZLU", mark_rebound=True)
+
+    counts = client.get("/api/overview").get_json()["counts"]
+    assert counts["plus"] == 2
+    assert counts["rebound_plus"] == 1
+    assert counts["rebound_unexported_plus"] == 1
+    assert counts["free"] == 2
+    assert counts["rebound_free"] == 1
+    assert counts["rebound_unexported_free"] == 1
+    assert counts["rebound_no_session"] == 1
+
+    nosess = client.get("/api/accounts?filter=rebound_no_session").get_json()["accounts"]
+    assert [r["email"] for r in nosess] == ["reb_nosess@example.com"]
+
+    plus_reb = client.get("/api/accounts?filter=plus&only_rebound=1").get_json()["accounts"]
+    assert [r["email"] for r in plus_reb] == ["p_reb@example.com"]
+
+    free_reb = client.get("/api/accounts?filter=free&only_rebound=1").get_json()["accounts"]
+    assert [r["email"] for r in free_reb] == ["f_reb@example.com"]
+
+    exp_plus = client.post(
+        "/api/export",
+        json={"format": "plus_accounts", "only_unexported": True, "only_rebound": True, "mark_exported": True, "as_json": True},
+    ).get_json()
+    assert exp_plus["count"] == 1
+    assert exp_plus["text"].strip() == "p_reb@example.com----pw1----KRSXG5CTMVRXEZLU"
+
+    exp_free = client.post(
+        "/api/export",
+        json={"format": "free_accounts", "only_unexported": True, "only_rebound": True, "mark_exported": True, "as_json": True},
+    ).get_json()
+    assert exp_free["count"] == 1
+    assert exp_free["text"].strip() == "f_reb@example.com----pw3----KRSXG5CTMVRXEZLU"
+
+    exp_with_plan = client.post(
+        "/api/export",
+        json={"format": "accounts_2fa_plan", "only_unexported": False, "only_rebound": True, "as_json": True},
+    ).get_json()
+    lines = exp_with_plan["text"].strip().splitlines()
+    assert "p_reb@example.com----pw1----KRSXG5CTMVRXEZLU----plus" in lines
+    assert "f_reb@example.com----pw3----KRSXG5CTMVRXEZLU----free" in lines
+
+    counts_after = client.get("/api/overview").get_json()["counts"]
+    assert counts_after["rebound_unexported_plus"] == 0
+    assert counts_after["rebound_unexported_free"] == 0

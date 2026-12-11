@@ -374,43 +374,59 @@ class SessionDB:
                 public["session"] = None
         return public
 
+    _SQL_HAS_SESSION = "(access_token != '' OR session_json != '')"
+    _SQL_IS_PLUS = "LOWER(plan_type) LIKE '%plus%'"
+    _SQL_IS_FREE = "(LOWER(TRIM(plan_type)) = 'free' OR (TRIM(plan_type) = '' AND (access_token != '' OR session_json != '')))"
+    _SQL_IS_REBOUND = "rebound_at != ''"
+    _SQL_IS_UNEXPORTED = "COALESCE(export_count, 0) = 0"
+
     def list_accounts(
         self,
         *,
         status_filter: str = "all",
         query: str = "",
+        only_rebound: bool = False,
+        only_unexported: bool = False,
         include_secrets: bool = False,
     ) -> list[dict[str, Any]]:
         conn = self._connect()
         clauses: list[str] = []
         params: list[Any] = []
         flt = str(status_filter or "all").strip().lower()
-        is_plus = "LOWER(plan_type) LIKE '%plus%'"
-        has_sess = "(access_token != '' OR session_json != '')"
-        if flt in {"unrebound"}:
-            clauses.append("rebound_at = ''")
-        elif flt in {"rebound"}:
-            clauses.append("rebound_at != ''")
-        elif flt in {"success", "has_session"}:
-            clauses.append(f"(status = 'success' OR {has_sess})")
-        elif flt == "no_session":
-            clauses.append(f"NOT {has_sess}")
-        elif flt in {"failed", "stage_failed"}:
-            clauses.append("status = 'failed'")
-        elif flt in {"pending", "stage_prep"}:
-            clauses.append(f"(rebound_at = '' OR NOT {has_sess}) AND status != 'failed'")
-        elif flt == "active":
-            clauses.append("status IN ('queued', 'running', 'retry_wait')")
-        elif flt == "unexported":
-            clauses.append("COALESCE(export_count, 0) = 0")
-        elif flt == "exported":
-            clauses.append("COALESCE(export_count, 0) > 0")
-        elif flt == "plus":
-            clauses.append(is_plus)
-        elif flt == "unexported_plus":
-            clauses.append(f"{is_plus} AND COALESCE(export_count, 0) = 0")
-        elif flt == "free":
-            clauses.append(f"NOT {is_plus} AND {has_sess}")
+        is_plus = self._SQL_IS_PLUS
+        is_free = self._SQL_IS_FREE
+        has_sess = self._SQL_HAS_SESSION
+        is_reb = self._SQL_IS_REBOUND
+        is_unexp = self._SQL_IS_UNEXPORTED
+
+        filter_clauses = {
+            "unrebound": "rebound_at = ''",
+            "rebound": is_reb,
+            "rebound_no_session": f"{is_reb} AND NOT {has_sess}",
+            "success": f"(status = 'success' OR {has_sess})",
+            "has_session": f"(status = 'success' OR {has_sess})",
+            "no_session": f"NOT {has_sess}",
+            "failed": "status = 'failed'",
+            "stage_failed": "status = 'failed'",
+            "pending": f"(rebound_at = '' OR NOT {has_sess}) AND status != 'failed'",
+            "stage_prep": f"(rebound_at = '' OR NOT {has_sess}) AND status != 'failed'",
+            "active": "status IN ('queued', 'running', 'retry_wait')",
+            "unexported": is_unexp,
+            "exported": "COALESCE(export_count, 0) > 0",
+            "plus": is_plus,
+            "plus_rebound": f"{is_plus} AND {is_reb}",
+            "unexported_plus": f"{is_plus} AND {is_unexp}",
+            "free": is_free,
+            "free_rebound": f"{is_free} AND {is_reb}",
+            "unexported_free": f"{is_free} AND {is_unexp}",
+        }
+        if flt in filter_clauses:
+            clauses.append(filter_clauses[flt])
+
+        if only_rebound:
+            clauses.append(is_reb)
+        if only_unexported:
+            clauses.append(is_unexp)
 
         q = str(query or "").strip().lower()
         if q:
@@ -421,8 +437,10 @@ class SessionDB:
             params.extend([like, like, like, like])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         order_by = (
-            "CASE WHEN COALESCE(export_count, 0) = 0 THEN 0 ELSE 1 END ASC, updated_at DESC, created_at DESC"
-            if flt in {"plus", "rebound", "unexported"}
+            f"CASE WHEN {is_unexp} THEN 0 ELSE 1 END ASC, "
+            f"CASE WHEN {is_reb} THEN 0 ELSE 1 END ASC, "
+            "updated_at DESC, created_at DESC"
+            if flt in {"plus", "free", "plus_rebound", "free_rebound", "rebound", "unexported"}
             else "updated_at DESC, created_at DESC"
         )
         rows = conn.execute(
@@ -433,8 +451,11 @@ class SessionDB:
 
     def counts(self) -> dict[str, int]:
         conn = self._connect()
-        is_plus = "LOWER(plan_type) LIKE '%plus%'"
-        has_sess = "(access_token != '' OR session_json != '')"
+        is_plus = self._SQL_IS_PLUS
+        is_free = self._SQL_IS_FREE
+        has_sess = self._SQL_HAS_SESSION
+        is_reb = self._SQL_IS_REBOUND
+        is_unexp = self._SQL_IS_UNEXPORTED
         row = conn.execute(
             f"""
             SELECT COUNT(*) AS total,
@@ -443,11 +464,18 @@ class SessionDB:
                    COALESCE(SUM(CASE WHEN status IN ('queued', 'running', 'retry_wait') THEN 1 ELSE 0 END), 0) AS active,
                    COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
                    COALESCE(SUM(CASE WHEN {is_plus} THEN 1 ELSE 0 END), 0) AS plus,
-                   COALESCE(SUM(CASE WHEN {is_plus} AND COALESCE(export_count, 0) = 0 THEN 1 ELSE 0 END), 0) AS unexported_plus,
-                   COALESCE(SUM(CASE WHEN NOT {is_plus} AND {has_sess} THEN 1 ELSE 0 END), 0) AS free,
+                   COALESCE(SUM(CASE WHEN {is_plus} AND {is_unexp} THEN 1 ELSE 0 END), 0) AS unexported_plus,
+                   COALESCE(SUM(CASE WHEN {is_plus} AND {is_reb} THEN 1 ELSE 0 END), 0) AS rebound_plus,
+                   COALESCE(SUM(CASE WHEN {is_plus} AND {is_reb} AND {is_unexp} THEN 1 ELSE 0 END), 0) AS rebound_unexported_plus,
+                   COALESCE(SUM(CASE WHEN {is_free} THEN 1 ELSE 0 END), 0) AS free,
+                   COALESCE(SUM(CASE WHEN {is_free} AND {is_unexp} THEN 1 ELSE 0 END), 0) AS unexported_free,
+                   COALESCE(SUM(CASE WHEN {is_free} AND {is_reb} THEN 1 ELSE 0 END), 0) AS rebound_free,
+                   COALESCE(SUM(CASE WHEN {is_free} AND {is_reb} AND {is_unexp} THEN 1 ELSE 0 END), 0) AS rebound_unexported_free,
                    COALESCE(SUM(CASE WHEN rebound_at = '' THEN 1 ELSE 0 END), 0) AS unrebound,
-                   COALESCE(SUM(CASE WHEN rebound_at != '' THEN 1 ELSE 0 END), 0) AS rebound,
-                   COALESCE(SUM(CASE WHEN COALESCE(export_count, 0) = 0 THEN 1 ELSE 0 END), 0) AS unexported,
+                   COALESCE(SUM(CASE WHEN {is_reb} THEN 1 ELSE 0 END), 0) AS rebound,
+                   COALESCE(SUM(CASE WHEN {is_reb} AND NOT {has_sess} THEN 1 ELSE 0 END), 0) AS rebound_no_session,
+                   COALESCE(SUM(CASE WHEN {is_reb} AND {is_unexp} THEN 1 ELSE 0 END), 0) AS rebound_unexported,
+                   COALESCE(SUM(CASE WHEN {is_unexp} THEN 1 ELSE 0 END), 0) AS unexported,
                    COALESCE(SUM(CASE WHEN COALESCE(export_count, 0) > 0 THEN 1 ELSE 0 END), 0) AS exported
               FROM accounts
             """
@@ -465,9 +493,16 @@ class SessionDB:
             "pending": max(0, total - success - failed - active),
             "plus": int(row["plus"]) if row else 0,
             "unexported_plus": int(row["unexported_plus"]) if row else 0,
+            "rebound_plus": int(row["rebound_plus"]) if row else 0,
+            "rebound_unexported_plus": int(row["rebound_unexported_plus"]) if row else 0,
             "free": int(row["free"]) if row else 0,
+            "unexported_free": int(row["unexported_free"]) if row else 0,
+            "rebound_free": int(row["rebound_free"]) if row else 0,
+            "rebound_unexported_free": int(row["rebound_unexported_free"]) if row else 0,
             "unrebound": int(row["unrebound"]) if row else 0,
             "rebound": int(row["rebound"]) if row else 0,
+            "rebound_no_session": int(row["rebound_no_session"]) if row else 0,
+            "rebound_unexported": int(row["rebound_unexported"]) if row else 0,
             "unexported": int(row["unexported"]) if row else 0,
             "exported": int(row["exported"]) if row else 0,
         }

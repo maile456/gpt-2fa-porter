@@ -193,7 +193,10 @@ function updateSelectionUI() {
 
   if ($('#btnQuickCopyExport')) {
     const onlyUnexp = Boolean($('#chkExpOnlyUnexported')?.checked);
-    const matchingRows = currentRows.filter((r) => !onlyUnexp || Number(r.export_count || 0) === 0);
+    const onlyReb = Boolean($('#chkExpOnlyRebound')?.checked);
+    const matchingRows = currentRows.filter(
+      (r) => (!onlyUnexp || Number(r.export_count || 0) === 0) && (!onlyReb || Boolean(r.rebound_at)),
+    );
     const takeLimit = Math.max(0, Number($('#expTakeLimit')?.value) || 0);
     if (n > 0) {
       $('#btnQuickCopyExport').innerHTML = `⚡ 复制已选并出库 (<span>${n}</span>)`;
@@ -207,11 +210,13 @@ function updateSelectionUI() {
 
   const labels = {
     all: '全部账号全量视图；未勾行时点批量按钮按当前列表执行，勾选行时仅执行或追加已勾选项。',
-    unrebound: '仅显示尚未换绑 2FA 的账号；换绑完成并重登后可自动记录已换 2FA 状态。',
+    unrebound: '仅显示尚未换绑 2FA 的账号；点「🔐 批量换 2FA」后会自动清对话、全登出并重登测明套餐。',
     rebound: '已完成 2FA 换绑的账号列表（未导出的排在最上方）。',
+    rebound_no_session: '已完成 2FA 换绑但尚未拿到 Session 的账号；点「⚡ 批量拿 Session」即可补测 Plus / Free 套餐。',
     success: '已有 Session 凭证的账号，支持 1 秒极速 Cookie 刷新。',
     no_session: '尚未获取 Session 的账号，点「⚡ 批量拿 Session」并发获取。',
-    plus: '已识别为 Plus 的账号（未导出自动置顶）。',
+    plus: '已识别为 Plus 的账号（未导出、已换 2FA 自动置顶）；右侧勾选「仅已换 2FA + 仅未导出」即可一键只导合格 Plus。',
+    free: '已识别为 Free 的账号（未导出、已换 2FA 自动置顶）；右侧勾选「仅已换 2FA + 仅未导出」即可一键只导合格 Free。',
     unexported: '尚未导出过的账号（导出次数 = 0），一键复制后自动 +1 防重发。',
     failed: '上一次执行失败的账号；可直接点「🔐 批量换 2FA」或「⚡ 批量拿 Session」重试。',
   };
@@ -249,20 +254,40 @@ function renderOverview(ov) {
   const rb = ov.rebind || {};
   const anyActive = Boolean(b.active || rb.active);
 
-  $('#cntAll').textContent = c.total ?? 0;
-  $('#cntUnrebound').textContent = c.unrebound ?? 0;
-  $('#cntRebound').textContent = c.rebound ?? 0;
-  $('#cntSession').textContent = c.success ?? 0;
-  $('#cntNoSession').textContent = c.no_session ?? 0;
-  $('#cntFree').textContent = c.free ?? 0;
-  $('#cntPlus').textContent = c.plus ?? 0;
-  $('#cntUnexported').textContent = c.unexported ?? 0;
-  $('#cntFailed').textContent = c.failed ?? 0;
-  $('#pillFailed').classList.toggle('has-err', (c.failed ?? 0) > 0);
+  const textMap = {
+    '#cntAll': c.total ?? 0,
+    '#cntUnrebound': c.unrebound ?? 0,
+    '#cntRebound': c.rebound ?? 0,
+    '#cntSession': c.success ?? 0,
+    '#cntSessionPill': c.success ?? 0,
+    '#cntReboundNoSess': c.rebound_no_session ?? 0,
+    '#cntFree': c.free ?? 0,
+    '#cntPlus': c.plus ?? 0,
+    '#cntReboundPlus': c.rebound_plus ?? 0,
+    '#cntUnexpPlus': c.unexported_plus ?? 0,
+    '#cntReboundFree': c.rebound_free ?? 0,
+    '#cntUnexpFree': c.unexported_free ?? 0,
+    '#cntReboundUnexp': c.rebound_unexported ?? 0,
+    '#cntUnexported': c.unexported ?? 0,
+    '#cntFailed': c.failed ?? 0,
+  };
+  Object.entries(textMap).forEach(([sel, val]) => {
+    const el = $(sel);
+    if (el) el.textContent = val;
+  });
+  $('#pillFailed')?.classList.toggle('has-err', (c.failed ?? 0) > 0);
+  $('#pillReboundNoSess')?.classList.toggle('has-warn', (c.rebound_no_session ?? 0) > 0);
 
-  const unexpPlus = c.unexported_plus ?? 0;
-  $('#cntPlusUnexpBadge').textContent = unexpPlus > 0 ? `未导 ${unexpPlus}` : '全部已导';
-  $('#cntPlusUnexpBadge').style.opacity = unexpPlus > 0 ? '1' : '0.55';
+  const readyPlus = c.rebound_unexported_plus ?? 0;
+  if ($('#cntPlusUnexpBadge')) {
+    $('#cntPlusUnexpBadge').textContent = readyPlus > 0 ? `已换未导 ${readyPlus}` : '暂无可导';
+    $('#cntPlusUnexpBadge').style.opacity = readyPlus > 0 ? '1' : '0.55';
+  }
+  const readyFree = c.rebound_unexported_free ?? 0;
+  if ($('#cntFreeUnexpBadge')) {
+    $('#cntFreeUnexpBadge').textContent = readyFree > 0 ? `已换未导 ${readyFree}` : '暂无可导';
+    $('#cntFreeUnexpBadge').style.opacity = readyFree > 0 ? '1' : '0.55';
+  }
 
   const pr = ov.protocol || {};
   const pEl = $('#protocolBadge');
@@ -377,7 +402,7 @@ function statusSubline(acc) {
     return txt ? `<div class="sub-msg" title="${esc(acc.message || txt)}">${esc(txt)}</div>` : '';
   }
   if (acc.status === 'pending' && acc.rebound_at && !acc.has_session) {
-    const raw = acc.message && acc.message.includes('(') ? acc.message : '已全设备登出 · 无 Session';
+    const raw = acc.message && acc.message.includes('(') ? acc.message : '已换 2FA · 点获取可补测套餐';
     return `<div class="sub-msg" title="${esc(acc.message || '2FA 已换绑并全设备登出')}">${esc(raw)}</div>`;
   }
   if (acc.status === 'success' && acc.has_session) {
@@ -583,6 +608,7 @@ $('#btnRunRefresh').addEventListener('click', async () => {
 
 $('#expTakeLimit')?.addEventListener('input', updateSelectionUI);
 $('#chkExpOnlyUnexported')?.addEventListener('change', updateSelectionUI);
+$('#chkExpOnlyRebound')?.addEventListener('change', updateSelectionUI);
 $$('.exp-limit-preset').forEach((btn) => {
   btn.addEventListener('click', () => {
     if ($('#expTakeLimit')) $('#expTakeLimit').value = btn.dataset.limit || '0';
@@ -594,22 +620,25 @@ $('#btnQuickCopyExport').addEventListener('click', async () => {
   try {
     const ids = selectedIds.size ? Array.from(selectedIds) : [];
     const onlyUnexp = Boolean($('#chkExpOnlyUnexported')?.checked);
+    const onlyReb = Boolean($('#chkExpOnlyRebound')?.checked);
     const takeLimit = ids.length ? 0 : Math.max(0, Number($('#expTakeLimit')?.value) || 0);
     const note = $('#expShipNote')?.value.trim() || null;
+    const fmt = currentFilter === 'plus' ? 'plus_accounts' : currentFilter === 'free' ? 'free_accounts' : 'accounts_2fa';
     const res = await api('/api/export', {
       method: 'POST',
       body: JSON.stringify({
-        format: currentFilter === 'plus' ? 'plus_accounts' : 'accounts_2fa',
+        format: fmt,
         filter: currentFilter,
         account_ids: ids,
         only_unexported: ids.length === 0 ? onlyUnexp : false,
+        only_rebound: ids.length === 0 ? onlyReb : false,
         limit: takeLimit,
         mark_exported: false,
         as_json: true,
       }),
     });
     if (!res.count || !String(res.text || '').trim()) {
-      return toast('当前筛选下没有可复制的账号');
+      return toast('当前筛选下没有符合条件的可复制账号');
     }
     const ok = await copyText(res.text, `✅ 已复制 ${res.count} 个账密 2FA（并标记已导出 +1）`);
     if (ok && res.account_ids?.length) {
@@ -623,8 +652,13 @@ $('#btnQuickCopyExport').addEventListener('click', async () => {
 });
 
 $('#btnOpenExportModal').addEventListener('click', () => {
-  const fmt = currentFilter === 'plus' ? 'plus_accounts' : currentFilter === 'rebound' ? 'rebound_accounts' : 'accounts_2fa';
-  openExportModal(fmt, Boolean($('#chkExpOnlyUnexported')?.checked));
+  const fmtMap = { plus: 'plus_accounts', free: 'free_accounts', rebound: 'rebound_accounts' };
+  const fmt = fmtMap[currentFilter] || 'accounts_2fa';
+  openExportModal(
+    fmt,
+    Boolean($('#chkExpOnlyUnexported')?.checked),
+    Boolean($('#chkExpOnlyRebound')?.checked),
+  );
 });
 
 $('#btnExportCsv').addEventListener('click', async () => {
@@ -715,7 +749,7 @@ $('#btnSelMarkUnexp')?.addEventListener('click', async () => {
     scheduleReload();
   } catch (e) { toast(e.message); }
 });
-$('#btnSelExport')?.addEventListener('click', () => openExportModal('accounts_2fa', false));
+$('#btnSelExport')?.addEventListener('click', () => openExportModal('accounts_2fa', false, false));
 
 $('#btnStopAny').addEventListener('click', async () => {
   try {
@@ -966,9 +1000,10 @@ $('.table-wrap')?.addEventListener('scroll', closeRowMenu, { passive: true });
 // ---------------- Pure-Text Copy & Export Modal ----------------
 
 let exportPreviewIds = [];
-function openExportModal(defaultFmt = 'accounts_2fa', onlyUnexported = true) {
+function openExportModal(defaultFmt = 'accounts_2fa', onlyUnexported = true, onlyRebound = true) {
   $('#exportModalFormat').value = defaultFmt;
-  $('#exportModalOnlyUnexported').checked = onlyUnexported;
+  $('#exportModalOnlyUnexported').checked = Boolean(onlyUnexported);
+  if ($('#exportModalOnlyRebound')) $('#exportModalOnlyRebound').checked = Boolean(onlyRebound);
   if ($('#exportModalLimit')) $('#exportModalLimit').value = $('#expTakeLimit')?.value || '0';
   if ($('#exportModalNote')) $('#exportModalNote').value = $('#expShipNote')?.value || '';
   $('#exportModal').showModal();
