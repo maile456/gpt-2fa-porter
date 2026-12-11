@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>GPT 2FA Porter · 账密换绑 2FA · Session · 导出台</title>
-  <link rel="stylesheet" href="/static/app.css?v=20261211_5">
+  <link rel="stylesheet" href="/static/app.css?v=20261211_6">
 </head>
 <body>
   <header class="topbar">
@@ -364,7 +364,7 @@
         <button id="btnCopyCookie" class="btn sm">复制 session-token</button>
         <button id="btnCopyJson" class="btn sm">复制完整 JSON</button>
       </div>
-      <pre id="sessionJsonPre" class="json-pre"></pre>
+      <pre id="sessionJsonPre" class="code-block tall"></pre>
     </div>
   </dialog>
 
@@ -378,11 +378,11 @@
       <div class="totp-box">
         <div>
           <div class="muted" style="font-size:12px">当前实时 2FA 验证码（30秒自动刷新）</div>
-          <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
+          <div style="display:flex;align-items:baseline;gap:12px;margin-top:4px">
             <span id="matTotpCode" class="totp-code">------</span>
             <span id="matTotpCountdown" class="pill good">剩余 30s</span>
           </div>
-          <div class="progress-track" style="margin-top:8px;width:240px">
+          <div class="progress-track" style="margin-top:8px;height:5px">
             <div id="matTotpBar" class="progress-bar" style="width:100%"></div>
           </div>
         </div>
@@ -394,10 +394,10 @@
         <button id="btnCopyMatEmail" class="btn sm">复制邮箱</button>
         <button id="btnCopyMatPass" class="btn sm">复制密码</button>
         <button id="btnCopyMatSecret" class="btn sm">复制 2FA 密钥</button>
-        <a id="btnOpenExtraUrl" class="btn good sm" target="_blank" rel="noopener noreferrer" hidden>打开取码链接 ↗</a>
+        <a id="btnOpenExtraUrl" class="btn good sm" target="_blank" rel="noopener noreferrer" hidden style="text-decoration:none">打开取码链接 ↗</a>
       </div>
       <label class="block-label" style="margin-top:6px">原始导入素材
-        <pre id="matRawPre" class="json-pre" style="max-height:110px;margin-top:6px"></pre>
+        <pre id="matRawPre" class="code-block" style="max-height:110px"></pre>
       </label>
     </div>
   </dialog>
@@ -413,7 +413,7 @@
       </div>
     </div>
     <div class="modal-body">
-      <pre id="logsPre" class="logs-pre"></pre>
+      <pre id="logsPre" class="code-block tall logs-pre"></pre>
     </div>
   </dialog>
 
@@ -463,6 +463,6 @@
 
   <div id="rowActionMenu" class="row-menu" hidden></div>
   <div id="toast" class="toast" hidden></div>
-  <script src="/static/app.js?v=20261211_5"></script>
+  <script src="/static/app.js?v=20261211_6"></script>
 </body>
 </html>
