@@ -476,10 +476,13 @@ async function loadAccounts() {
         <td>
           <div class="row-actions-nowrap">
             ${primaryBtn}
+            ${!isRunning && acc.has_cookie ? `<button class="btn sm good" data-refresh-one="${esc(acc.id)}" title="使用已保存 Cookie 1秒极速刷新 Session 和套餐">1s刷新</button>` : ''}
             ${!isRunning ? `<button class="btn sm amber" data-rebind-one="${esc(acc.id)}" title="纯协议换绑 2FA（清对话 + 全登出 + 自动重拿 Session）">换2FA</button>` : ''}
-            ${acc.has_session ? `<button class="btn sm primary" data-view-session="${esc(acc.id)}">Session</button>` : ''}
-            <button class="btn sm" data-material="${esc(acc.id)}">素材/2FA</button>
-            <button class="btn sm ghost" data-row-menu="${esc(acc.id)}" title="更多单号操作">⋯</button>
+            ${acc.has_session ? `<button class="btn sm primary" data-view-session="${esc(acc.id)}" title="查看完整 Session / accessToken / Cookie">Session</button>` : ''}
+            <button class="btn sm" data-copy-3part="${esc(acc.id)}" title="一键复制 账密2FA（不计导出次数）">账密</button>
+            <button class="btn sm" data-material="${esc(acc.id)}" title="查看原始素材与实时 6 位 2FA 验证码">素材/2FA</button>
+            <button class="btn sm" data-logs="${esc(acc.id)}" title="查看该账号实时运行日志">日志</button>
+            <button class="btn sm ghost" data-row-menu="${esc(acc.id)}" title="更多单号操作（刷新套餐 / 清对话 / 踢设备 / 导出状态 / 删除）">⋯</button>
           </div>
         </td>
       </tr>
@@ -790,6 +793,19 @@ $('#checkAll').addEventListener('change', (e) => {
   updateSelectionUI();
 });
 
+async function copyAccount3Part(id) {
+  const mat = await api(`/api/accounts/${encodeURIComponent(id)}/material`);
+  await copyText(mat.line_3part, '已复制 账密2FA（不计导出次数）');
+}
+
+async function triggerSingleRefresh(id) {
+  const r = await api('/api/batch/start', {
+    method: 'POST',
+    body: JSON.stringify({ account_ids: [id], mode: 'refresh', concurrency: 1, append: true }),
+  });
+  toastQueued(r, 'batch', '已启动 1s 刷 Cookie', '刷Cookie');
+}
+
 // ---------------- Table Row Clicks & Floating Menu ----------------
 
 $('#accountsBody').addEventListener('click', async (e) => {
@@ -872,6 +888,18 @@ $('#accountsBody').addEventListener('click', async (e) => {
     return;
   }
 
+  const copy3PartBtn = e.target.closest('[data-copy-3part]');
+  if (copy3PartBtn) {
+    copyAccount3Part(copy3PartBtn.dataset.copy3part).catch((err) => toast(err.message));
+    return;
+  }
+
+  const refreshOne = e.target.closest('[data-refresh-one]');
+  if (refreshOne) {
+    triggerSingleRefresh(refreshOne.dataset.refreshOne).catch((err) => toast(err.message));
+    return;
+  }
+
   const matBtn = e.target.closest('[data-material]');
   if (matBtn) { openMaterialModal(matBtn.dataset.material); return; }
 
@@ -943,14 +971,12 @@ $('#rowActionMenu')?.addEventListener('click', async (e) => {
 
   try {
     if (act === 'copy3part') {
-      const mat = await api(`/api/accounts/${encodeURIComponent(id)}/material`);
-      await copyText(mat.line_3part, '已复制 账密2FA（不计导出次数）');
+      await copyAccount3Part(id);
     } else if (act === 'login') {
       const r = await api('/api/batch/start', { method: 'POST', body: JSON.stringify({ account_ids: [id], mode: 'login', concurrency: 1, retry_limit: 2, append: true }) });
       toastQueued(r, 'batch', '已启动重登获取 Session', '登录');
     } else if (act === 'refresh') {
-      const r = await api('/api/batch/start', { method: 'POST', body: JSON.stringify({ account_ids: [id], mode: 'refresh', concurrency: 1, append: true }) });
-      toastQueued(r, 'batch', '已启动 1s 刷 Cookie', '刷Cookie');
+      await triggerSingleRefresh(id);
     } else if (act === 'rebind') {
       const r = await api('/api/rebind/start', { method: 'POST', body: JSON.stringify({ account_ids: [id], only_unrebound: false, concurrency: 1, append: true }) });
       toastQueued(r, 'rebind', '已启动换绑 2FA 并重拿 Session', '换2FA');
