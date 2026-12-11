@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GPT 2FA Porter · 账密换绑 2FA · Session · 导出台</title>
+  <link rel="stylesheet" href="/static/app.css?v=20261211_1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">P</div>
+      <div class="brand-text">
+        <strong>GPT 2FA Porter</strong>
+        <span class="brand-sub">进货导入 → 换绑 2FA / 拿 Session → 导出发货管理</span>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="workbench">账号工作台</button>
+      <button class="tab" data-tab="settings">代理与配置</button>
+    </nav>
+    <div class="topbar-right">
+      <span id="protocolBadge" class="pill"><span class="dot"></span>检测协议栈...</span>
+      <span id="sseBadge" class="pill"><span class="dot"></span>连接中...</span>
+      {% if auth_enabled %}
+      <form method="post" action="/logout" style="margin:0"><button class="btn ghost sm" type="submit">退出</button></form>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1: WORKBENCH ==================== -->
+    <section id="tab-workbench" class="tab-panel active">
+      <!-- Inventory Filter Strip -->
+      <div class="stage-strip" style="grid-template-columns:1fr auto">
+        <div class="stage-flow" style="grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px">
+          <button class="stage-card active" data-filter="all">
+            <div class="stage-card-top">
+              <span class="stage-num">全部库存</span>
+              <strong id="cntAll" class="stage-count">0</strong>
+            </div>
+            <div class="stage-sub">全量已导入账号</div>
+          </button>
+
+          <button class="stage-card" data-filter="unrebound">
+            <div class="stage-card-top">
+              <span class="stage-num">待换 2FA</span>
+              <strong id="cntUnrebound" class="stage-count" style="color:#fcd34d">0</strong>
+            </div>
+            <div class="stage-sub">尚未换绑过新 2FA</div>
+          </button>
+
+          <button class="stage-card" data-filter="success">
+            <div class="stage-card-top">
+              <span class="stage-num">已有 Session</span>
+              <strong id="cntSession" class="stage-count good">0</strong>
+            </div>
+            <div class="stage-sub">Free <b id="cntFree">0</b> · Cookie 可 1s 刷</div>
+          </button>
+
+          <button class="stage-card" data-filter="plus">
+            <div class="stage-card-top">
+              <span class="stage-num">Plus 账号</span>
+              <div class="stage-count-group">
+                <strong id="cntPlus" class="stage-count purple">0</strong>
+                <span id="cntPlusUnexpBadge" class="mini-badge unexported-pill">未导 0</span>
+              </div>
+            </div>
+            <div class="stage-sub">已自动识别订阅套餐</div>
+          </button>
+
+          <button class="stage-card" data-filter="unexported">
+            <div class="stage-card-top">
+              <span class="stage-num">未导出库</span>
+              <strong id="cntUnexported" class="stage-count" style="color:#93c5fd">0</strong>
+            </div>
+            <div class="stage-sub">待发货 / 防重统计</div>
+          </button>
+        </div>
+
+        <div class="stage-side-pills">
+          <button class="pill filter stage-side-btn" data-filter="rebound">已换 2FA <b id="cntRebound">0</b></button>
+          <button class="pill filter stage-side-btn" data-filter="no_session">无 Session <b id="cntNoSession">0</b></button>
+          <button class="pill filter stage-side-btn" data-filter="failed" id="pillFailed">异常 <b id="cntFailed">0</b></button>
+        </div>
+      </div>
+
+      <!-- Unified Workbench Action Bar -->
+      <div class="card action-bar-card">
+        <div class="action-bar-row">
+          <div class="action-bar-left">
+            <div class="stage-controls stage-controls-stack">
+              <div class="stage-subrow">
+                <button id="btnOpenImportModal" class="btn">+ 导入账号</button>
+                <button id="btnRunRebind" class="btn primary" title="纯协议换绑 2FA + 清对话 + 全设备登出 + 用新 2FA 自动重登拿 Session">🔐 批量换 2FA</button>
+                <button id="btnRunLogin" class="btn" title="纯协议登录获取完整 Session 和 Cookie">⚡ 批量拿 Session</button>
+                <button id="btnRunRefresh" class="btn good sm" title="使用已保存 Cookie 约 1 秒极速刷新 accessToken 和套餐">1s 刷 Cookie</button>
+                <label class="inline-check" title="未勾选账号时，只对尚未换绑过 2FA 的账号执行换绑（防止重复改已换好的）">
+                  <input type="checkbox" id="chkOnlyUnrebound" checked> 仅换未换2FA
+                </label>
+                <label class="bar-conc" title="并发线程数">
+                  <span>并发</span>
+                  <input id="barConc" type="number" min="1" max="20" value="3">
+                </label>
+                <label class="bar-conc" title="失败自动换代理重试次数">
+                  <span>重试</span>
+                  <input id="barRetry" type="number" min="0" max="5" value="2">
+                </label>
+              </div>
+              <div class="stage-subrow">
+                <div class="quota-inline" title="按顺序提取账号；0 表示提取当前条件全部账号">
+                  <span>提取</span>
+                  <input id="expTakeLimit" type="number" min="0" max="500" value="0">
+                  <span>个</span>
+                </div>
+                <div class="preset-group">
+                  <button class="btn xs ghost exp-limit-preset" data-limit="1">1</button>
+                  <button class="btn xs ghost exp-limit-preset" data-limit="3">3</button>
+                  <button class="btn xs ghost exp-limit-preset" data-limit="5">5</button>
+                  <button class="btn xs ghost exp-limit-preset" data-limit="10">10</button>
+                  <button class="btn xs ghost exp-limit-preset" data-limit="0">全部</button>
+                </div>
+                <input id="expShipNote" class="note-input" type="text" placeholder="出货备注（可选）" maxlength="80">
+                <label class="inline-check" title="仅复制与导出未导出过的账号（导出次数 = 0）">
+                  <input type="checkbox" id="chkExpOnlyUnexported" checked> 仅未导出
+                </label>
+                <button id="btnQuickCopyExport" class="btn primary">⚡ 复制当前筛选 (<span id="btnQuickCopyCnt">0</span>)</button>
+                <button id="btnOpenExportModal" class="btn sm">自定义导出</button>
+                <button id="btnExportCsv" class="btn sm">对账单 CSV</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-bar-right">
+            <span id="runnerBadge" class="pill"><span class="dot"></span>空闲</span>
+            <div class="search-box">
+              <input id="searchInput" type="search" placeholder="搜索邮箱 / 状态 / 备注… (/)">
+            </div>
+            <button id="btnStopAny" class="btn danger sm" hidden>停止任务</button>
+            <button id="btnDeleteSelected" class="btn danger sm" hidden>删除已选 (0)</button>
+          </div>
+        </div>
+
+        <!-- Checked Items Toolbar -->
+        <div id="selectionToolbar" class="selection-toolbar" hidden>
+          <span class="sel-label">已选 <strong id="selCountBadge">0</strong> 个</span>
+          <button id="btnSelClear" class="btn xs ghost" title="取消全部勾选">清空勾选</button>
+          <span class="sel-sep"></span>
+          <button id="btnSelLogin" class="btn sm">重登拿 Session</button>
+          <button id="btnSelRefresh" class="btn sm">1s 刷 Cookie</button>
+          <button id="btnSelRebind" class="btn sm amber" title="强制重新换绑 2FA 并用新 2FA 重拿最新 Session">强制换 2FA</button>
+          <span class="sel-sep"></span>
+          <button id="btnSelSyncPlan" class="btn sm" title="查询最新订阅套餐和 Plus 到期日">刷新套餐</button>
+          <button id="btnSelClearChats" class="btn sm" title="清空 ChatGPT 对话记录">清对话</button>
+          <button id="btnSelLogoutAll" class="btn sm" title="踢出全部设备登录态并清理旧 Session">全登出</button>
+          <span class="sel-sep"></span>
+          <button id="btnSelMarkUnexp" class="btn sm">标未导出</button>
+          <button id="btnSelMarkExp" class="btn sm">标已导出</button>
+          <button id="btnSelExport" class="btn sm primary">导出选中</button>
+        </div>
+
+        <div id="runnerProgressWrap" class="progress-wrap" style="margin-top:10px;margin-bottom:0" hidden>
+          <div class="progress-track"><div id="runnerProgressBar" class="progress-bar" style="width:0%"></div></div>
+          <div id="runnerProgressText" class="progress-meta"></div>
+        </div>
+        <div id="stageSelectionHint" class="muted" style="margin-top:6px;font-size:11.5px"></div>
+      </div>
+
+      <!-- Unified Account Table -->
+      <div class="card table-card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-check"><input id="checkAll" type="checkbox" title="全选当前列表（支持 Shift 连续勾选）"></th>
+                <th>账号 / 资产标签</th>
+                <th>套餐 / 有效期</th>
+                <th>状态 / 实时进度</th>
+                <th>最近更新</th>
+                <th class="col-actions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="accountsBody">
+              <tr><td colspan="6" class="empty">加载中...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SETTINGS + PROXY CHAIN + REST API ==================== -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>基础与代理池配置</h2>
+          <span id="proxyHealthBadge" class="pill muted">代理池未配置</span>
+        </div>
+        <div class="form-grid">
+          <label>协议指纹地区
+            <select id="cfgLocale">
+              <option value="">默认（美国 en-US）</option>
+              <option value="us">美国 en-US</option>
+              <option value="jp">日本 ja-JP</option>
+              <option value="sg">新加坡 en-SG</option>
+              <option value="hk">香港 zh-HK</option>
+              <option value="tw">台湾 zh-TW</option>
+              <option value="gb">英国 en-GB</option>
+              <option value="de">德国 de-DE</option>
+            </select>
+          </label>
+          <label>最大并发数
+            <input id="cfgMaxConc" type="number" min="1" max="20" value="5">
+          </label>
+          <label>默认失败重试次数
+            <input id="cfgRetry" type="number" min="0" max="5" value="2">
+          </label>
+          <label>单次超时（秒）
+            <input id="cfgTimeout" type="number" min="10" max="180" value="30">
+          </label>
+          <label>自定义 User-Agent（选填）
+            <input id="cfgUA" placeholder="留空使用内置 Chrome 131 / macOS 画像">
+          </label>
+          <label>REST API Token（选填）
+            <input id="cfgApiToken" type="password" placeholder="留空不校验 Bearer Token">
+          </label>
+          <label>WebUI 管理员密码（选填）
+            <input id="cfgWebuiPassword" type="password" placeholder="留空仅本机免密访问">
+          </label>
+          <label>Sentinel SDK 版本（sv）
+            <input id="cfgSentinelSv" placeholder="20260219f9f6">
+          </label>
+          <label>Sentinel PoW 最大尝试次数
+            <input id="cfgPowAttempts" type="number" min="1000" max="5000000" step="1000" value="500000">
+          </label>
+        </div>
+        <label class="block-label">代理池（每行一个，如 <code>http://127.0.0.1:7897</code>）
+          <textarea id="cfgProxyPool" rows="4" placeholder="http://127.0.0.1:7897"></textarea>
+        </label>
+        <div id="proxyNodesGrid" class="proxy-nodes-grid"></div>
+        <div class="row-actions">
+          <button id="btnSaveSettings" class="btn primary">保存配置</button>
+          <button id="btnProbeProxies" class="btn good" title="并发向 chatgpt.com 发轻量请求，自动将 403 CF 脏 IP 打上冷却">探活测速（踢除 CF 脏 IP）</button>
+          <span id="settingsHint" class="muted"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>内置单进程二跳链式代理</h2>
+          <span id="chainBadge" class="pill muted">未启用</span>
+        </div>
+        <p class="muted">适用于经由本地代理第一跳中转海外住宅代理，单进程多线程异步转发，带 60s 坏节点自动冷却。</p>
+        <div class="form-grid">
+          <label>第一跳代理（逗号或换行分隔，支持多节点自动容错）
+            <input id="chainFirstHop" placeholder="http://127.0.0.1:7897">
+          </label>
+          <label>本地监听起始端口
+            <input id="chainBasePort" type="number" min="1024" max="65000" value="31200">
+          </label>
+        </div>
+        <label class="block-label">第二跳上游住宅代理（每行一条 <code>http://user:pass@host:port</code>）
+          <textarea id="chainUpstreams" rows="4" placeholder="http://user:pass@proxy.example.com:1000"></textarea>
+        </label>
+        <div class="row-actions">
+          <button id="btnStartChain" class="btn primary">启动并写入代理池</button>
+          <button id="btnStopChain" class="btn danger" hidden>停止链式代理</button>
+          <span id="chainHint" class="muted"></span>
+        </div>
+      </div>
+
+      <details class="card">
+        <summary class="card-head clickable">
+          <div class="title-group">
+            <h2>REST API 开发文档</h2>
+            <span class="mini-badge">/api/v1/*</span>
+          </div>
+          <span class="muted">点击展开复制 curl 示例</span>
+        </summary>
+        <p class="muted" style="margin-top:10px">如设置了 <code>API_TOKEN</code>，请求头附带 <code>Authorization: Bearer &lt;API_TOKEN&gt;</code>（或 <code>X-API-Key</code>）。</p>
+        <div class="api-block">
+          <div class="api-block-head">
+            <h3><span class="method post">POST</span> <code>/api/v1/fetch</code> — 获取网页 Session</h3>
+            <button class="btn sm ghost" data-copy-target="apiCurl1">复制 curl</button>
+          </div>
+          <pre id="apiCurl1" class="code-block"></pre>
+        </div>
+        <div class="api-block">
+          <div class="api-block-head">
+            <h3><span class="method post">POST</span> <code>/api/v1/refresh</code> — 1 秒快速刷新</h3>
+            <button class="btn sm ghost" data-copy-target="apiCurl2">复制 curl</button>
+          </div>
+          <pre id="apiCurl2" class="code-block"></pre>
+        </div>
+        <div class="api-block">
+          <div class="api-block-head">
+            <h3><span class="method get">GET</span> <code>/api/v1/session/&lt;email&gt;</code> — 查询缓存 Session</h3>
+            <button class="btn sm ghost" data-copy-target="apiCurl3">复制 curl</button>
+          </div>
+          <pre id="apiCurl3" class="code-block"></pre>
+        </div>
+        <div class="api-block">
+          <div class="api-block-head">
+            <h3><span class="method post">POST</span> <code>/api/v1/rebind-2fa</code> — 纯协议换绑 2FA</h3>
+            <button class="btn sm ghost" data-copy-target="apiCurl4">复制 curl</button>
+          </div>
+          <pre id="apiCurl4" class="code-block"></pre>
+        </div>
+        <div class="api-block">
+          <div class="api-block-head">
+            <h3><span class="method post">POST</span> <code>/api/v1/ops</code> — plan / mfa_info / sessions / conversations / logout_all / rebind_mfa</h3>
+            <button class="btn sm ghost" data-copy-target="apiCurl5">复制 curl</button>
+          </div>
+          <pre id="apiCurl5" class="code-block"></pre>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <!-- IMPORT MODAL -->
+  <dialog id="importModal" class="modal">
+    <div class="modal-head">
+      <div class="title-group">
+        <h3>导入账号</h3>
+        <span id="importLiveCount" class="mini-badge">粘贴即自动识别</span>
+      </div>
+      <button class="btn ghost sm" onclick="document.getElementById('importModal').close()">关闭 (Esc)</button>
+    </div>
+    <div class="modal-body">
+      <textarea id="importText" rows="8" placeholder="支持直接粘贴 3 段或 4 段格式（自动忽略说明文字与分割线）：&#10;alice@example.com----YourPassword123----JBSWY3DPEHPK3PXP"></textarea>
+      <div class="row-actions" style="margin-top:10px">
+        <label class="inline-check" title="勾选后，点「导入并立即执行」时只登录获取 Session，不改动原 2FA">
+          <input type="checkbox" id="chkImportSessionOnly"> 仅拿 Session，不换绑 2FA
+        </label>
+      </div>
+      <div class="row-actions" style="margin-top:12px">
+        <button id="btnImportAndRun" class="btn primary" disabled>导入并一键换2FA拿Session</button>
+        <button id="btnImport" class="btn" disabled>仅导入</button>
+        <button id="btnClearImport" class="btn ghost sm" hidden>清空</button>
+        <span id="importHint" class="muted"></span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- SESSION MODAL -->
+  <dialog id="sessionModal" class="modal">
+    <div class="modal-head">
+      <h3 id="sessionModalTitle">Session 详情</h3>
+      <button class="btn ghost sm" onclick="document.getElementById('sessionModal').close()">关闭 (Esc)</button>
+    </div>
+    <div class="modal-body">
+      <div id="sessionMetaStrip" class="meta-strip"></div>
+      <div class="row-actions" style="margin:10px 0">
+        <button id="btnCopyAccess" class="btn primary sm">复制 accessToken</button>
+        <button id="btnCopyCookie" class="btn sm">复制 session-token</button>
+        <button id="btnCopyJson" class="btn sm">复制完整 JSON</button>
+      </div>
+      <pre id="sessionJsonPre" class="json-pre"></pre>
+    </div>
+  </dialog>
+
+  <!-- MATERIAL & LIVE 2FA MODAL -->
+  <dialog id="materialModal" class="modal">
+    <div class="modal-head">
+      <h3 id="materialModalTitle">原始素材 &amp; 实时 2FA</h3>
+      <button id="btnCloseMaterial" class="btn ghost sm">关闭 (Esc)</button>
+    </div>
+    <div class="modal-body">
+      <div class="totp-box">
+        <div>
+          <div class="muted" style="font-size:12px">当前实时 2FA 验证码（30秒自动刷新）</div>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:4px">
+            <span id="matTotpCode" class="totp-code">------</span>
+            <span id="matTotpCountdown" class="pill good">剩余 30s</span>
+          </div>
+          <div class="progress-track" style="margin-top:8px;width:240px">
+            <div id="matTotpBar" class="progress-bar" style="width:100%"></div>
+          </div>
+        </div>
+        <button id="btnCopyTotpCode" class="btn primary">复制 2FA 码</button>
+      </div>
+      <div class="row-actions" style="margin:12px 0;flex-wrap:wrap">
+        <button id="btnCopy3Part" class="btn primary sm">一键复制 账密2FA</button>
+        <button id="btnCopyRawMat" class="btn sm">复制原始完整素材</button>
+        <button id="btnCopyMatEmail" class="btn sm">复制邮箱</button>
+        <button id="btnCopyMatPass" class="btn sm">复制密码</button>
+        <button id="btnCopyMatSecret" class="btn sm">复制 2FA 密钥</button>
+        <a id="btnOpenExtraUrl" class="btn good sm" target="_blank" rel="noopener noreferrer" hidden>打开取码链接 ↗</a>
+      </div>
+      <label class="block-label" style="margin-top:6px">原始导入素材
+        <pre id="matRawPre" class="json-pre" style="max-height:110px;margin-top:6px"></pre>
+      </label>
+    </div>
+  </dialog>
+
+  <!-- LOGS MODAL -->
+  <dialog id="logsModal" class="modal">
+    <div class="modal-head">
+      <h3 id="logsModalTitle">运行日志</h3>
+      <div style="display:flex;gap:8px;align-items:center">
+        <label class="inline-check"><input type="checkbox" id="logsAutoFollow" checked> 实时滚动</label>
+        <button id="btnCopyLogs" class="btn ghost sm">复制日志</button>
+        <button id="btnCloseLogs" class="btn ghost sm">关闭 (Esc)</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <pre id="logsPre" class="logs-pre"></pre>
+    </div>
+  </dialog>
+
+  <!-- EXPORT MODAL -->
+  <dialog id="exportModal" class="modal">
+    <div class="modal-head">
+      <h3>纯文本复制 &amp; 导出（自动记录导出次数）</h3>
+      <button class="btn ghost sm" onclick="document.getElementById('exportModal').close()">关闭 (Esc)</button>
+    </div>
+    <div class="modal-body">
+      <div class="row-actions" style="margin-bottom:10px;align-items:center;flex-wrap:wrap">
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)">格式
+          <select id="exportModalFormat" style="width:auto;min-width:250px;padding:6px 10px">
+            <option value="accounts_2fa">账密 2FA（email----pass----2fa）</option>
+            <option value="plus_accounts">仅 Plus 账号（email----pass----2fa）</option>
+            <option value="rebound_accounts">仅已换 2FA 账号（email----pass----2fa）</option>
+            <option value="raw">原始完整素材（含第 4 段链接）</option>
+            <option value="access_token">accessToken</option>
+            <option value="session_token">session-token Cookie</option>
+            <option value="json">完整 Session JSON</option>
+          </select>
+        </label>
+        <label class="inline-check">
+          <input type="checkbox" id="exportModalOnlyUnexported" checked> 仅未导出
+        </label>
+        <label class="inline-check">
+          <input type="checkbox" id="exportModalOnlyRebound"> 仅已换 2FA
+        </label>
+        <div class="quota-inline" title="0 表示提取全部符合条件账号">
+          <span>前</span>
+          <input id="exportModalLimit" type="number" min="0" max="500" value="0">
+          <span>条</span>
+        </div>
+        <input id="exportModalNote" class="note-input" type="text" placeholder="出货备注（可选）" maxlength="80">
+        <span id="exportModalCount" class="mini-badge">共 0 条</span>
+      </div>
+      <textarea id="exportModalText" rows="10" readonly style="width:100%;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;background:#060b16;color:#e2e8f0;border:1px solid var(--border);border-radius:10px;padding:10px 12px"></textarea>
+      <div class="row-actions" style="margin-top:10px">
+        <button id="btnExportModalCopyMark" class="btn primary">一键复制并标记已导出 (次数 +1)</button>
+        <button id="btnExportModalCopyOnly" class="btn">仅复制（不计导出次数）</button>
+        <button id="btnExportModalDownload" class="btn good">下载文件并标记已导出</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="rowActionMenu" class="row-menu" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/app.js?v=20261211_1"></script>
+</body>
+</html>
